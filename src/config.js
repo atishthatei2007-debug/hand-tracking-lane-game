@@ -32,7 +32,7 @@ export const LANE_ZONES = Object.freeze([
 export const INDEX_FINGERTIP_LANDMARK_ID = 8;
 
 export const DEFAULT_STEERING_CONFIG = Object.freeze({
-  /** EMA smoothing strength (0 = minimal smoothing, 0.92 = heavy smoothing). */
+  /** EMA smoothing strength (0 = minimal smoothing, 0.90 = heavy smoothing via UI slider). */
   smoothing: 0.68,
   /** Hysteresis dead zone margin on each side of 0.35 and 0.65 boundaries. */
   boundaryDeadZone: 0.025,

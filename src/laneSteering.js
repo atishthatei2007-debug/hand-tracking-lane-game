@@ -68,7 +68,7 @@ export class LaneSteeringController {
    * NEVER called automatically when hand tracking is lost).
    */
   resetToLane(lane = LANES.CENTRE, nowMs = performance.now()) {
-    if (!LANE_WORLD_X.hasOwnProperty(lane)) return;
+    if (!Object.prototype.hasOwnProperty.call(LANE_WORLD_X, lane)) return;
     const prev = this.currentLane;
     this.currentLane = lane;
     this.pendingLane = null;
@@ -143,7 +143,7 @@ export class LaneSteeringController {
         this.pendingSince = timestampMs;
         this.pendingProgress = delayMs === 0 ? 1 : 0;
       } else {
-        const elapsed = timestampMs - this.pendingSince;
+        const elapsed = Math.max(0, timestampMs - this.pendingSince);
         this.pendingProgress = delayMs === 0 ? 1 : Math.min(1, elapsed / delayMs);
       }
 

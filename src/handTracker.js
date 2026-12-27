@@ -42,6 +42,8 @@ export class MediaPipeHandTracker {
     this.lastVideoTime = -1;
     this.lastTimestampMs = 0;
     this.lastInferenceStartedAt = 0;
+    this._startToken = 0;
+    this._isDisposed = false;
 
     this.rvfcHandle = null;
     this.timerHandle = null;
@@ -75,47 +77,64 @@ export class MediaPipeHandTracker {
 
     this._emitStatus('loading-model', 'Loading MediaPipe Hand Landmarker…');
 
+    const token = this._startToken;
     const baseUrl = resolveBaseUrl();
     const localWasmUrl = `${baseUrl}mediapipe/wasm`;
     const localModelUrl = `${baseUrl}models/hand_landmarker.task`;
 
-    let visionFileset;
-    try {
-      visionFileset = await FilesetResolver.forVisionTasks(localWasmUrl);
-    } catch {
-      visionFileset = await FilesetResolver.forVisionTasks(
-        this.config.remoteWasmBaseUrl
-      );
-    }
-
+    // FilesetResolver.forVisionTasks only constructs URL metadata and never fetches
+    // or validates files, so fall back across WASM bases when createFromOptions fails.
+    const wasmCandidates = [localWasmUrl, this.config.remoteWasmBaseUrl];
     const modelCandidates = [localModelUrl, this.config.remoteModelUrl];
     const delegateCandidates = ['GPU', 'CPU'];
 
     let lastError = null;
-    for (const modelAssetPath of modelCandidates) {
-      for (const delegate of delegateCandidates) {
-        try {
-          const landmarker = await HandLandmarker.createFromOptions(visionFileset, {
-            baseOptions: {
-              modelAssetPath,
-              delegate,
-            },
-            runningMode: 'VIDEO',
-            numHands: 1,
-            minHandDetectionConfidence: this.config.minHandDetectionConfidence,
-            minHandPresenceConfidence: this.config.minHandPresenceConfidence,
-            minTrackingConfidence: this.config.minTrackingConfidence,
-          });
-          this.handLandmarker = landmarker;
-          this.activeDelegate = delegate;
-          this._lastResult.delegate = delegate;
-          return landmarker;
-        } catch (err) {
-          lastError = err;
-          console.warn(
-            `HandLandmarker init failed (${delegate}, ${modelAssetPath}):`,
-            err
-          );
+    for (const wasmBaseUrl of wasmCandidates) {
+      let visionFileset;
+      try {
+        visionFileset = await FilesetResolver.forVisionTasks(wasmBaseUrl);
+      } catch (err) {
+        lastError = err;
+        console.warn(`FilesetResolver failed (${wasmBaseUrl}):`, err);
+        continue;
+      }
+
+      for (const modelAssetPath of modelCandidates) {
+        for (const delegate of delegateCandidates) {
+          if (token !== this._startToken || this._isDisposed) {
+            return null;
+          }
+          try {
+            const landmarker = await HandLandmarker.createFromOptions(visionFileset, {
+              baseOptions: {
+                modelAssetPath,
+                delegate,
+              },
+              runningMode: 'VIDEO',
+              numHands: 1,
+              minHandDetectionConfidence: this.config.minHandDetectionConfidence,
+              minHandPresenceConfidence: this.config.minHandPresenceConfidence,
+              minTrackingConfidence: this.config.minTrackingConfidence,
+            });
+            if (token !== this._startToken || this._isDisposed) {
+              try {
+                landmarker.close();
+              } catch {
+                // Ignore close errors on aborted init
+              }
+              return null;
+            }
+            this.handLandmarker = landmarker;
+            this.activeDelegate = delegate;
+            this._lastResult.delegate = delegate;
+            return landmarker;
+          } catch (err) {
+            lastError = err;
+            console.warn(
+              `HandLandmarker init failed (${delegate}, ${wasmBaseUrl}, ${modelAssetPath}):`,
+              err
+            );
+          }
         }
       }
     }
@@ -132,8 +151,9 @@ export class MediaPipeHandTracker {
    * independent video-frame inference loop.
    */
   async start() {
-    if (this.isRunning || this.isInitializing) return;
+    if (this.isRunning || this.isInitializing || this._isDisposed) return;
     this.isInitializing = true;
+    const token = ++this._startToken;
 
     try {
       if (!window.isSecureContext) {
@@ -151,15 +171,27 @@ export class MediaPipeHandTracker {
       this._emitStatus('requesting-camera', 'Requesting webcam access…');
 
       const stream = await this._openCameraStream();
+      if (token !== this._startToken || this._isDisposed) {
+        for (const track of stream.getTracks()) track.stop();
+        return;
+      }
       this.stream = stream;
       this.video.srcObject = stream;
       this.video.playsInline = true;
       this.video.muted = true;
       await this.video.play();
+      if (token !== this._startToken || this._isDisposed) {
+        this._releaseStream();
+        return;
+      }
 
       // Load MediaPipe HandLandmarker after webcam is active so camera errors
       // and model-loading errors are always reported accurately and separately.
-      await this.initModel();
+      const landmarker = await this.initModel();
+      if (!landmarker || token !== this._startToken || this._isDisposed) {
+        this._releaseStream();
+        return;
+      }
 
       this.isRunning = true;
       this.lastVideoTime = -1;
@@ -173,12 +205,18 @@ export class MediaPipeHandTracker {
       );
       this._scheduleNextFrame();
     } catch (err) {
+      if (token !== this._startToken || this._isDisposed) {
+        this._releaseStream();
+        return;
+      }
       this._releaseStream();
       const message = this._formatCameraError(err);
       this._emitStatus('error', message);
       throw new Error(message);
     } finally {
-      this.isInitializing = false;
+      if (token === this._startToken) {
+        this.isInitializing = false;
+      }
     }
   }
 
@@ -229,6 +267,8 @@ export class MediaPipeHandTracker {
    * Keeps the loaded MediaPipe model warm for instant restart.
    */
   stop() {
+    this._startToken += 1;
+    this.isInitializing = false;
     this.isRunning = false;
     this._cancelScheduledCallbacks();
     this._releaseStream();
@@ -254,6 +294,7 @@ export class MediaPipeHandTracker {
   }
 
   dispose() {
+    this._isDisposed = true;
     this.stop();
     if (this.handLandmarker) {
       try {

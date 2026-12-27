@@ -186,6 +186,7 @@ export class HighwayScene3D {
     this.distance = 0;
 
     this.cameraX = 0;
+    this.cameraBank = 0;
     this.rafHandle = null;
     this.lastFrameTime = 0;
     this.elapsedTime = 0;
@@ -800,7 +801,7 @@ export class HighwayScene3D {
   }
 
   setTargetLane(lane) {
-    if (LANE_WORLD_X.hasOwnProperty(lane)) {
+    if (Object.prototype.hasOwnProperty.call(LANE_WORLD_X, lane)) {
       this.targetLane = lane;
     }
   }
@@ -869,6 +870,29 @@ export class HighwayScene3D {
   dispose() {
     this.stop();
     window.removeEventListener('resize', this._handleResize);
+    const disposedGeos = new Set();
+    const disposedMats = new Set();
+    const disposedTex = new Set();
+    this.scene.traverse((obj) => {
+      if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+        obj.geometry.dispose();
+        disposedGeos.add(obj.geometry);
+      }
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          if (disposedMats.has(mat)) continue;
+          for (const key of ['map', 'roughnessMap', 'normalMap', 'metalnessMap', 'emissiveMap']) {
+            if (mat[key] && !disposedTex.has(mat[key])) {
+              mat[key].dispose();
+              disposedTex.add(mat[key]);
+            }
+          }
+          mat.dispose();
+          disposedMats.add(mat);
+        }
+      }
+    });
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);
@@ -969,13 +993,14 @@ export class HighwayScene3D {
 
     // 7. Smooth chase camera following with subtle banking
     this.cameraX = THREE.MathUtils.lerp(this.cameraX, this.carX * 0.48, 1 - Math.exp(-5.5 * dt));
-    this.camera.position.x = this.cameraX;
-    this.camera.position.y = 4.05 + bounce * 0.4;
-    this.camera.lookAt(this.carX * 0.56, 1.05, -14);
-    this.camera.rotation.z = THREE.MathUtils.lerp(
-      this.camera.rotation.z,
+    this.cameraBank = THREE.MathUtils.lerp(
+      this.cameraBank,
       -this.carVelX * 0.0055,
       1 - Math.exp(-7 * dt)
     );
+    this.camera.position.x = this.cameraX;
+    this.camera.position.y = 4.05 + bounce * 0.4;
+    this.camera.lookAt(this.carX * 0.56, 1.05, -14);
+    this.camera.rotation.z = this.cameraBank;
   }
 }

@@ -61,8 +61,8 @@ export class CameraPreviewRenderer {
     // 2. Compute mirrored cover crop so landmarks align 1:1 with drawn video
     const drawRect = this._drawMirroredVideo(ctx, w, h, isCameraRunning);
 
-    // 3. Draw lane zones (0.00-0.35, 0.35-0.65, 0.65-1.00) + dead zones
-    this._drawZoneOverlays(ctx, w, h, steering, isCameraRunning);
+    // 3. Draw lane zones (0.00-0.35, 0.35-0.65, 0.65-1.00) + dead zones aligned to video crop
+    this._drawZoneOverlays(ctx, w, h, drawRect, steering, isCameraRunning);
 
     // 4. Draw hand landmarks & connections when detected
     if (isCameraRunning && visionResult?.detected && visionResult.landmarks) {
@@ -128,14 +128,25 @@ export class CameraPreviewRenderer {
     return { offsetX, offsetY, drawW, drawH };
   }
 
-  _drawZoneOverlays(ctx, w, h, steering, isCameraRunning) {
+  _projectMirroredX(mirroredX, drawRect, canvasW) {
+    // Project normalized mirrored X (0..1 of raw video frame) onto canvas X,
+    // matching the cover-cropped mirrored video so overlays and landmarks align 1:1.
+    return canvasW - (drawRect.offsetX + (1.0 - mirroredX) * drawRect.drawW);
+  }
+
+  _drawZoneOverlays(ctx, w, h, drawRect, steering, isCameraRunning) {
     const deadZone = steering.boundaryDeadZone ?? 0.025;
     const boundaries = [ZONE_BOUNDARIES.LEFT_END, ZONE_BOUNDARIES.RIGHT_START];
+    const toCanvasX = (mx) => this._projectMirroredX(mx, drawRect, w);
 
     // Active / pending zone fills
     for (const zone of LANE_ZONES) {
-      const x0 = zone.start * w;
-      const zw = (zone.end - zone.start) * w;
+      const rawX0 = zone.start === 0 ? 0 : toCanvasX(zone.start);
+      const rawX1 = zone.end === 1 ? w : toCanvasX(zone.end);
+      const x0 = Math.max(0, Math.min(w, rawX0));
+      const x1 = Math.max(0, Math.min(w, rawX1));
+      const zw = Math.max(0, x1 - x0);
+      if (zw <= 0) continue;
       const isActive = steering.currentLane === zone.id;
       const isPending = steering.pendingLane === zone.id && steering.pendingProgress > 0;
 
@@ -171,9 +182,9 @@ export class CameraPreviewRenderer {
 
     // Dead-zone ribbons around 0.35 and 0.65
     for (const b of boundaries) {
-      const bx = b * w;
+      const bx = toCanvasX(b);
       if (deadZone > 0) {
-        const hw = deadZone * w;
+        const hw = deadZone * drawRect.drawW;
         ctx.fillStyle = 'rgba(255, 255, 255, 0.055)';
         ctx.fillRect(bx - hw, 0, hw * 2, h);
       }
@@ -191,7 +202,7 @@ export class CameraPreviewRenderer {
 
     // Subtle smoothed vertical tracking guide line
     if (isCameraRunning && steering.detected && steering.smoothedX !== null) {
-      const sx = steering.smoothedX * w;
+      const sx = toCanvasX(steering.smoothedX);
       ctx.save();
       ctx.strokeStyle = 'rgba(245, 158, 11, 0.42)';
       ctx.lineWidth = 1;
@@ -208,7 +219,7 @@ export class CameraPreviewRenderer {
       // Mirror horizontally to match the mirrored video display
       const mirroredX = 1.0 - lm.x;
       return {
-        x: canvasW - (drawRect.offsetX + (1.0 - mirroredX) * drawRect.drawW),
+        x: this._projectMirroredX(mirroredX, drawRect, canvasW),
         y: drawRect.offsetY + lm.y * drawRect.drawH,
       };
     };

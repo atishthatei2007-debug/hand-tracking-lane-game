@@ -709,3 +709,21 @@ body {
     width: 244px;
   }
 }
+
+@media (max-width: 560px) {
+  .controls-anchor {
+    z-index: 20;
+  }
+
+  .tuning-drawer {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: 284px;
+    width: auto;
+    max-height: calc(100vh - 482px);
+    max-height: calc(100dvh - 482px);
+    overflow-y: auto;
+    z-index: 30;
+  }
+}

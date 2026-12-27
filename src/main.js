@@ -1,4 +1,8 @@
 import './style.css';
+import { Capacitor } from '@capacitor/core';
+import { App as CapApp } from '@capacitor/app';
+import { SplashScreen } from '@capacitor/splash-screen';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import {
   DEFAULT_DRIVE_CONFIG,
   DEFAULT_STEERING_CONFIG,
@@ -12,6 +16,7 @@ import { CameraPreviewRenderer } from './previewRenderer.js';
 import { HighwayScene3D } from './scene3d.js';
 
 const el = {
+  bootLoader: document.getElementById('boot-loader'),
   sceneContainer: document.getElementById('scene-container'),
   video: document.getElementById('webcam-video'),
   previewCanvas: document.getElementById('preview-canvas'),
@@ -194,7 +199,7 @@ tracker.onStatusChange = ({ state, message }) => {
     el.btnCamera.classList.remove('is-running');
     el.btnCameraLabel.textContent = 'Enable Camera';
     el.previewIdle.classList.remove('is-hidden');
-    el.previewIdleMsg.textContent = 'Enable webcam to steer with your index fingertip';
+    el.previewIdleMsg.textContent = 'Enable camera to steer with your index fingertip. Video stays on-device.';
   } else if (state === 'error') {
     el.btnCamera.disabled = false;
     el.btnCamera.classList.remove('is-running');
@@ -310,6 +315,50 @@ scene3d.setRoadSpeed(DEFAULT_DRIVE_CONFIG.roadSpeed);
 
 // Start the independent Three.js render loop immediately
 scene3d.start();
+
+// Dismiss boot loading overlay once the WebGL scene starts rendering
+let bootDismissed = false;
+function dismissBootLoader() {
+  if (bootDismissed) return;
+  bootDismissed = true;
+  if (el.bootLoader) {
+    el.bootLoader.classList.add('is-hidden');
+  }
+  if (Capacitor.isNativePlatform()) {
+    SplashScreen.hide().catch(() => {});
+  }
+}
+requestAnimationFrame(() => requestAnimationFrame(dismissBootLoader));
+
+// Release camera resources when the page/app moves to the background
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && (tracker.isRunning || tracker.isInitializing)) {
+    tracker.stop();
+  }
+});
+
+// Native Android / Capacitor integration (no-op on standard web browsers)
+if (Capacitor.isNativePlatform()) {
+  StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
+  StatusBar.setOverlaysWebView({ overlay: true }).catch(() => {});
+
+  CapApp.addListener('backButton', () => {
+    if (!el.tuningDrawer.hidden) {
+      setTuningOpen(false);
+      return;
+    }
+    if (tracker.isRunning || tracker.isInitializing) {
+      tracker.stop();
+    }
+    CapApp.exitApp();
+  }).catch(() => {});
+
+  CapApp.addListener('appStateChange', ({ isActive }) => {
+    if (!isActive && (tracker.isRunning || tracker.isInitializing)) {
+      tracker.stop();
+    }
+  }).catch(() => {});
+}
 
 // Clean teardown on page unload
 window.addEventListener('beforeunload', () => {

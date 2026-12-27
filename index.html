@@ -2,8 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Apex Hand Drive — MediaPipe Hand Landmarker</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0c1729" />
+    <title>Hand Tracking Lane Game — Apex Hand Drive</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -21,6 +22,15 @@
     />
   </head>
   <body>
+    <!-- Initial boot loading screen (fades out once WebGL scene mounts) -->
+    <div id="boot-loader" class="boot-loader" role="status" aria-live="polite">
+      <div class="boot-loader-card">
+        <div class="boot-loader-emblem" aria-hidden="true"></div>
+        <div class="boot-loader-title">Hand Tracking Lane Game</div>
+        <div class="boot-loader-subtitle">Preparing 3D highway…</div>
+      </div>
+    </div>
+
     <!-- Full-viewport Three.js driving scene -->
     <div id="scene-container" aria-label="3D highway driving canvas"></div>
 
@@ -174,7 +184,7 @@
               <path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8" />
               <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
             </svg>
-            <p id="preview-idle-msg">Enable webcam to steer with your index fingertip</p>
+            <p id="preview-idle-msg">Enable camera to steer with your index fingertip. Video stays on-device.</p>
           </div>
         </div>
 

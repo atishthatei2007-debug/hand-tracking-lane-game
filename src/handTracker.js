@@ -447,7 +447,7 @@ export class MediaPipeHandTracker {
   _formatCameraError(err) {
     const name = err?.name || '';
     if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-      return 'Camera permission denied (NotAllowedError). Allow webcam access in your browser site settings and reload.';
+      return 'Camera permission denied (NotAllowedError). On web, allow webcam access in browser site settings and reload. On Android, open App info → Permissions → Camera → Allow.';
     }
     if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
       return 'No webcam detected on this device (NotFoundError). If viewing in a remote environment, run the app locally on your computer with a webcam.';

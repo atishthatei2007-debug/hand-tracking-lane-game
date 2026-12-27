@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Apex Hand Drive — MediaPipe Hand Landmarker</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230c1729'/%3E%3Cpath d='M9 24l4-16h6l4 16h-3.5l-1-4.5h-5l-1 4.5H9zm5.2-7.5h3.6L16 10.2l-1.8 6.3z' fill='%23f59e0b'/%3E%3C/svg%3E"
+    />
+    <meta
+      name="description"
+      content="Real-time 3-lane Three.js steering powered by Google MediaPipe Hand Landmarker tracking index fingertip landmark 8 via webcam."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <!-- Full-viewport Three.js driving scene -->
+    <div id="scene-container" aria-label="3D highway driving canvas"></div>
+
+    <!-- Hidden raw webcam stream consumed by MediaPipe HandLandmarker -->
+    <video id="webcam-video" autoplay playsinline muted aria-hidden="true"></video>
+
+    <!-- HUD overlay layer -->
+    <div class="hud-layer">
+      <!-- Top-left title block -->
+      <header class="brand-block">
+        <h1 class="brand-title">Apex Hand Drive</h1>
+        <p class="brand-subtitle">MediaPipe Hand Landmarker · Landmark 8 Steering</p>
+      </header>
+
+      <!-- Top-right hand tracking status & selected lane readout -->
+      <section class="status-panel" aria-live="polite" aria-label="Hand tracking status">
+        <div class="status-row">
+          <span id="status-indicator" class="status-dot status-dot--lost" aria-hidden="true"></span>
+          <span id="status-text" class="status-label status-label--lost">HAND NOT DETECTED</span>
+        </div>
+
+        <div class="telemetry-grid">
+          <div class="metric-block">
+            <span class="metric-key">SELECTED LANE</span>
+            <span id="selected-lane" class="metric-val metric-val--lane">CENTRE</span>
+          </div>
+          <div class="metric-block metric-block--right">
+            <span class="metric-key">FINGERTIP X</span>
+            <span id="fingertip-x" class="metric-val">--</span>
+          </div>
+        </div>
+
+        <div class="lane-bar" role="group" aria-label="Active lane indicator">
+          <div id="lane-seg-LEFT" class="lane-seg" data-lane="LEFT">
+            <span class="lane-seg-name">LEFT</span>
+            <span class="lane-seg-range">0.00–0.35</span>
+          </div>
+          <div id="lane-seg-CENTRE" class="lane-seg is-active" data-lane="CENTRE">
+            <span class="lane-seg-name">CENTRE</span>
+            <span class="lane-seg-range">0.35–0.65</span>
+          </div>
+          <div id="lane-seg-RIGHT" class="lane-seg" data-lane="RIGHT">
+            <span class="lane-seg-name">RIGHT</span>
+            <span class="lane-seg-range">0.65–1.00</span>
+          </div>
+        </div>
+
+        <div id="hold-note" class="hold-note">
+          Last lane preserved while no hand is visible
+        </div>
+      </section>
+
+      <!-- Bottom-left primary controls -->
+      <div class="controls-anchor">
+        <div id="camera-error" class="error-banner" role="alert" hidden></div>
+
+        <div id="tuning-drawer" class="tuning-drawer" hidden aria-label="Steering tuning controls">
+          <div class="drawer-header">
+            <span class="drawer-title">Steering &amp; Vision Tuning</span>
+            <button id="btn-close-tuning" class="icon-btn" type="button" aria-label="Close tuning drawer">
+              &times;
+            </button>
+          </div>
+
+          <div class="control-group">
+            <div class="control-label-row">
+              <label for="slider-smoothing">Position Smoothing</label>
+              <output id="val-smoothing" for="slider-smoothing">68%</output>
+            </div>
+            <input id="slider-smoothing" type="range" min="10" max="90" step="2" value="68" />
+          </div>
+
+          <div class="control-group">
+            <div class="control-label-row">
+              <label for="slider-deadzone">Boundary Dead Zone</label>
+              <output id="val-deadzone" for="slider-deadzone">&plusmn;0.025</output>
+            </div>
+            <input id="slider-deadzone" type="range" min="0" max="0.07" step="0.005" value="0.025" />
+          </div>
+
+          <div class="control-group">
+            <div class="control-label-row">
+              <label for="slider-delay">Stability Delay</label>
+              <output id="val-delay" for="slider-delay">180 ms</output>
+            </div>
+            <input id="slider-delay" type="range" min="0" max="500" step="20" value="180" />
+          </div>
+
+          <div class="control-group">
+            <div class="control-label-row">
+              <label for="slider-vision-fps">Max Vision Rate</label>
+              <output id="val-vision-fps" for="slider-vision-fps">30 Hz</output>
+            </div>
+            <input id="slider-vision-fps" type="range" min="12" max="60" step="3" value="30" />
+          </div>
+
+          <div class="control-group">
+            <div class="control-label-row">
+              <label for="slider-speed">Road Speed</label>
+              <output id="val-speed" for="slider-speed">34 m/s</output>
+            </div>
+            <input id="slider-speed" type="range" min="0" max="60" step="2" value="34" />
+          </div>
+
+          <div class="drawer-footer">
+            <button id="btn-reset-lane" class="btn btn--ghost btn--sm" type="button">
+              Manual Reset to Centre
+            </button>
+          </div>
+        </div>
+
+        <div class="action-bar">
+          <button id="btn-camera" class="btn btn--primary" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+              <circle cx="12" cy="13" r="3" />
+            </svg>
+            <span id="btn-camera-label">Enable Camera</span>
+          </button>
+
+          <button id="btn-tuning" class="btn btn--secondary" type="button" aria-expanded="false" aria-controls="tuning-drawer">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="4" y1="21" x2="4" y2="14" />
+              <line x1="4" y1="10" x2="4" y2="3" />
+              <line x1="12" y1="21" x2="12" y2="12" />
+              <line x1="12" y1="8" x2="12" y2="3" />
+              <line x1="20" y1="21" x2="20" y2="16" />
+              <line x1="20" y1="12" x2="20" y2="3" />
+              <line x1="1" y1="14" x2="7" y2="14" />
+              <line x1="9" y1="8" x2="15" y2="8" />
+              <line x1="17" y1="16" x2="23" y2="16" />
+            </svg>
+            <span>Tuning</span>
+          </button>
+
+          <button id="btn-pause" class="btn btn--secondary" type="button" aria-pressed="false">
+            <span id="btn-pause-label">Pause Road</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Bottom-right live mirrored camera preview -->
+      <section class="preview-panel" aria-label="Live hand tracking camera preview">
+        <div class="preview-frame">
+          <canvas id="preview-canvas" width="320" height="240"></canvas>
+
+          <div id="preview-idle" class="preview-idle">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2" />
+              <path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2" />
+              <path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8" />
+              <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" />
+            </svg>
+            <p id="preview-idle-msg">Enable webcam to steer with your index fingertip</p>
+          </div>
+        </div>
+
+        <!-- Horizontal mirrored X gauge (0.00 - 0.35 - 0.65 - 1.00) -->
+        <div class="gauge-wrap" aria-label="Mirrored fingertip X position gauge">
+          <div class="gauge-track">
+            <div id="gauge-dz-left" class="gauge-dz"></div>
+            <div id="gauge-dz-right" class="gauge-dz"></div>
+            <div class="gauge-boundary" style="left: 35%"></div>
+            <div class="gauge-boundary" style="left: 65%"></div>
+            <div id="gauge-raw-dot" class="gauge-raw-dot" hidden></div>
+            <div id="gauge-smooth-marker" class="gauge-smooth-marker" hidden></div>
+          </div>
+          <div class="gauge-ticks">
+            <span>0.00</span>
+            <span style="left: 35%">0.35</span>
+            <span style="left: 65%">0.65</span>
+            <span>1.00</span>
+          </div>
+        </div>
+
+        <!-- Performance telemetry footer -->
+        <div class="perf-strip" aria-label="Performance metrics">
+          <div class="perf-item">
+            <span class="perf-key">RENDER</span>
+            <span id="perf-render-fps" class="perf-val">-- FPS</span>
+          </div>
+          <div class="perf-item">
+            <span class="perf-key">VISION</span>
+            <span id="perf-vision-hz" class="perf-val">-- Hz</span>
+          </div>
+          <div class="perf-item">
+            <span class="perf-key">LATENCY</span>
+            <span id="perf-latency" class="perf-val">-- ms</span>
+          </div>
+          <div class="perf-item">
+            <span class="perf-key">MODE</span>
+            <span id="perf-delegate" class="perf-val">IDLE</span>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
